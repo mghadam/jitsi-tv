@@ -17,6 +17,7 @@ An unofficial, native Android TV Jitsi Meet client built to deliver **720p @ 30f
 
 ## Key Files
 * `app/src/main/java/com/bravia/jitsinative/MainActivity.kt` — Android TV Leanback launcher, D-pad form for Server URL / Room / Display Name (saved in `SharedPreferences`), ADB intent launcher, and Jitsi conference options.
+* `app/src/main/java/com/bravia/jitsinative/TvJitsiActivity.kt` — `JitsiMeetActivity` subclass that automatically hangs up and releases the USB webcam/mic when the TV enters standby (`ACTION_SCREEN_OFF` / `com.sony.dtv.intent.action.SCREEN_OFF`) or when leaving the app (Home / input switch).
 * `app/src/main/java/com/bravia/jitsinative/UvcVideoCapturer.kt` — Direct `libuvc` 1280×720 @ 30fps `org.webrtc.VideoCapturer` with pooled `NV21Buffer`s.
 * `app/src/main/java/com/oney/WebRTCModule/CameraCaptureController.java` — Drop-in override returning `UvcVideoCapturer`.
 * `app/libs/react-native-webrtc-patched.aar` — `react-native-webrtc:124.0.7-jitsi-21432059` with `CameraCaptureController*.class` removed so the custom controller overrides it cleanly.

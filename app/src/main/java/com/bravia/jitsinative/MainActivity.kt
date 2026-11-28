@@ -18,7 +18,6 @@ import android.widget.Toast
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
-import org.jitsi.meet.sdk.JitsiMeetActivity
 import org.jitsi.meet.sdk.JitsiMeetConferenceOptions
 import org.jitsi.meet.sdk.JitsiMeetUserInfo
 import java.net.MalformedURLException
@@ -255,7 +254,7 @@ class MainActivity : AppCompatActivity() {
             .setFeatureFlag("invite.enabled", false)
             .build()
 
-        JitsiMeetActivity.launch(this, options)
+        TvJitsiActivity.launch(this, options)
     }
 
     companion object {

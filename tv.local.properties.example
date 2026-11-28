@@ -1,0 +1,6 @@
+# Optional: copy this file to tv.local.properties to prefill your local defaults.
+# tv.local.properties is gitignored and will not be committed.
+jitsi.server=https://meet.jit.si
+jitsi.room=living-room
+jitsi.name=Living Room TV
+tv.adb.host=192.168.1.100:5555

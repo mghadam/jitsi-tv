@@ -59,6 +59,9 @@ zip -d aar_unpacked/classes.jar 'com/oney/WebRTCModule/CameraCaptureController*.
 (cd aar_unpacked && zip -r ../react-native-webrtc-patched.aar .)
 ```
 
+## Development Note
+This is a personal hobby project built with AI-assisted coding and debugging to solve a specific Sony BRAVIA Android TV USB webcam issue at home. It is independent of any employer or work-related projects.
+
 ## Disclaimer
 This is an unofficial open-source project and is not affiliated with or endorsed by Jitsi or 8x8, Inc.
 

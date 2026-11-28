@@ -1,5 +1,8 @@
 # Jitsi TV HD (Native UVC Client for Android TV)
 
+> [!NOTE]
+> **Development Note:** This is a personal hobby project built with AI-assisted coding and debugging to solve a specific Sony BRAVIA Android TV USB webcam issue at home. It is independent of any employer or work-related projects.
+
 An unofficial, native Android TV Jitsi Meet client built to deliver **720p @ 30fps** hardware-encoded WebRTC video from a USB UVC webcam on Android TV devices (tested on **Sony BRAVIA 4K VH2**, Android 12 / API 31, `armeabi-v7a`, with a **Logitech MX Brio**).
 
 ## Why this architecture?
@@ -58,9 +61,6 @@ unzip react-native-webrtc-124.0.7-jitsi-21432059.aar -d aar_unpacked
 zip -d aar_unpacked/classes.jar 'com/oney/WebRTCModule/CameraCaptureController*.class'
 (cd aar_unpacked && zip -r ../react-native-webrtc-patched.aar .)
 ```
-
-## Development Note
-This is a personal hobby project built with AI-assisted coding and debugging to solve a specific Sony BRAVIA Android TV USB webcam issue at home. It is independent of any employer or work-related projects.
 
 ## Disclaimer
 This is an unofficial open-source project and is not affiliated with or endorsed by Jitsi or 8x8, Inc.

@@ -8,7 +8,7 @@ An unofficial, native Android TV Jitsi Meet client built to deliver **720p @ 30f
 ## Why this architecture?
 * On Sony BRAVIA (MediaTek `MtkCamera3`) TVs, Android's built-in V4L2/MJPEG camera HAL times out (`v4l2CameraInit: iResult -8` / `VIDIOC_DQBUF EAGAIN`) at 720p/1080p with many USB webcams — leaving only 480p YUV reliable through standard Camera2.
 * Browser/WebView `getUserMedia` shims cap out around ~8–11 fps at 720p due to WebView IPC overhead.
-* **This app** combines the native **Jitsi Meet Android SDK (`11.6.3`)** with a patched `react-native-webrtc` AAR (`CameraCaptureController.class` stripped) and an in-process **libuvc (`com.herohan:UVCAndroid:1.0.13`)** `VideoCapturer` (`UvcVideoCapturer.kt`). It feeds **1280×720 @ 30fps NV21** frames directly into WebRTC's hardware **H.264** encoder (`OMX.MTK.VIDEO.ENCODER.AVC`, ~12.6 ms/frame, ~2.0 Mbps) with zero GC frame allocations via a pooled `ByteArray` queue.
+* **This app** combines the native **Jitsi Meet Android SDK (`11.6.3`)** with a patched `react-native-webrtc` AAR (`CameraCaptureController.class` stripped) and an in-process **libuvc (`com.herohan:UVCAndroid:1.0.13`)** `VideoCapturer` (`UvcVideoCapturer.kt`). It renders **1280×720 @ 30fps** frames directly onto WebRTC's `SurfaceTextureHelper` so GPU `TextureBuffer`s feed straight into WebRTC's hardware **H.264** encoder (`OMX.MTK.VIDEO.ENCODER.AVC`) in `COLOR_FormatSurface` mode — zero CPU YUV conversion and no MediaTek ByteBuffer chroma mismatch.
 * The webcam's USB microphone works natively through Android's `AudioManager`.
 
 ## Hardware Notes (Sony BRAVIA 4K VH2)
@@ -18,7 +18,7 @@ An unofficial, native Android TV Jitsi Meet client built to deliver **720p @ 30f
 ## Key Files
 * `app/src/main/java/com/bravia/jitsinative/MainActivity.kt` — Android TV Leanback launcher, D-pad form for Server URL / Room / Display Name (saved in `SharedPreferences`), ADB intent launcher, and Jitsi conference options.
 * `app/src/main/java/com/bravia/jitsinative/TvJitsiActivity.kt` — `JitsiMeetActivity` subclass that automatically hangs up and releases the USB webcam/mic when the TV enters standby (`ACTION_SCREEN_OFF` / `com.sony.dtv.intent.action.SCREEN_OFF`) or when leaving the app (Home / input switch).
-* `app/src/main/java/com/bravia/jitsinative/UvcVideoCapturer.kt` — Direct `libuvc` 1280×720 @ 30fps `org.webrtc.VideoCapturer` with pooled `NV21Buffer`s.
+* `app/src/main/java/com/bravia/jitsinative/UvcVideoCapturer.kt` — Direct `libuvc` 1280×720 @ 30fps `org.webrtc.VideoCapturer` rendering directly onto WebRTC's `SurfaceTextureHelper` (`COLOR_FormatSurface`).
 * `app/src/main/java/com/oney/WebRTCModule/CameraCaptureController.java` — Drop-in override returning `UvcVideoCapturer`.
 * `app/libs/react-native-webrtc-patched.aar` — `react-native-webrtc:124.0.7-jitsi-21432059` with `CameraCaptureController*.class` removed so the custom controller overrides it cleanly.
 

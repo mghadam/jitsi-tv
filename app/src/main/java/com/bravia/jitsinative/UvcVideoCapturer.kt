@@ -1,32 +1,26 @@
 package com.bravia.jitsinative
 
 import android.content.Context
-import android.graphics.PixelFormat
 import android.hardware.usb.UsbConstants
 import android.hardware.usb.UsbDevice
-import android.media.ImageReader
 import android.os.Handler
-import android.os.HandlerThread
 import android.os.Looper
 import android.util.Log
+import android.view.Surface
 import com.herohan.uvcapp.CameraHelper
 import com.herohan.uvcapp.ICameraHelper
-import com.serenegiant.usb.IFrameCallback
 import com.serenegiant.usb.Size
 import com.serenegiant.usb.UVCCamera
 import com.serenegiant.usb.UVCParam
 import org.webrtc.CapturerObserver
-import org.webrtc.NV21Buffer
 import org.webrtc.SurfaceTextureHelper
 import org.webrtc.VideoCapturer
-import org.webrtc.VideoFrame
-import java.nio.ByteBuffer
-import java.util.concurrent.ConcurrentLinkedQueue
 
 /**
  * In-process WebRTC VideoCapturer backed directly by libuvc (UVCAndroid).
- * Feeds 1280x720 NV21 frames directly into WebRTC's hardware encoder with zero
- * WebView/WebSocket/JPEG overhead.
+ * Renders decoded UVC frames directly onto WebRTC's SurfaceTextureHelper so
+ * frames travel as GPU TextureBuffers into HardwareVideoEncoder's COLOR_FormatSurface
+ * input (avoiding CPU YUV conversions and MediaTek ByteBuffer chroma mismatches).
  */
 class UvcVideoCapturer(
     private val targetWidth: Int = 1280,
@@ -34,15 +28,12 @@ class UvcVideoCapturer(
     private val targetFps: Int = 30
 ) : VideoCapturer {
 
+    private var surfaceTextureHelper: SurfaceTextureHelper? = null
     private var capturerObserver: CapturerObserver? = null
     private var cameraHelper: ICameraHelper? = null
-    private var imageReader: ImageReader? = null
-    private var readerThread: HandlerThread? = null
+    private var previewSurface: Surface? = null
     private var selectedDeviceName: String? = null
     private val mainHandler = Handler(Looper.getMainLooper())
-
-    // Reusable NV21 byte[] pool so zero GC allocations happen at 30fps
-    private val bufferPool = ConcurrentLinkedQueue<ByteArray>()
 
     @Volatile
     private var capturing = false
@@ -63,7 +54,8 @@ class UvcVideoCapturer(
         applicationContext: Context?,
         capturerObserver: CapturerObserver?
     ) {
-        Log.d(TAG, "initialize() called")
+        Log.d(TAG, "initialize() called (surfaceTextureHelper=${surfaceTextureHelper != null})")
+        this.surfaceTextureHelper = surfaceTextureHelper
         this.capturerObserver = capturerObserver
     }
 
@@ -123,6 +115,13 @@ class UvcVideoCapturer(
             override fun onCameraOpen(device: UsbDevice) {
                 Log.d(TAG, "UVC camera opened: ${device.productName}")
                 try {
+                    val sth = surfaceTextureHelper
+                    if (sth == null) {
+                        Log.e(TAG, "SurfaceTextureHelper is null — cannot start UVC capture")
+                        capturerObserver?.onCapturerStarted(false)
+                        return
+                    }
+
                     val sizes = helper.supportedSizeList ?: emptyList()
                     val chosen = pickBestSize(sizes, targetWidth, targetHeight)
                     if (chosen != null) {
@@ -133,23 +132,25 @@ class UvcVideoCapturer(
                         helper.previewSize = chosen
                     }
 
-                    val ht = HandlerThread("uvc-native-reader").apply { start() }
-                    readerThread = ht
-                    val ir = ImageReader.newInstance(actualWidth, actualHeight, PixelFormat.RGBA_8888, 2)
-                    ir.setOnImageAvailableListener({ reader ->
-                        try { reader.acquireLatestImage()?.close() } catch (_: Exception) {}
-                    }, Handler(ht.looper))
-                    imageReader = ir
-                    helper.addSurface(ir.surface, false)
+                    cleanupSurface(helper)
 
+                    sth.setTextureSize(actualWidth, actualHeight)
+                    sth.startListening { frame ->
+                        if (!capturing) return@startListening
+                        capturerObserver?.onFrameCaptured(frame)
+                        val c = ++frameCount
+                        if (c == 1L || c % 180L == 0L) {
+                            Log.d(TAG, "Native WebRTC texture frame #$c pushed (${actualWidth}x${actualHeight})")
+                        }
+                    }
+
+                    val surface = Surface(sth.surfaceTexture)
+                    previewSurface = surface
+                    helper.addSurface(surface, false)
                     helper.startPreview()
 
-                    helper.setFrameCallback(IFrameCallback { frame ->
-                        onRawFrame(frame)
-                    }, UVCCamera.PIXEL_FORMAT_NV21)
-
                     capturerObserver?.onCapturerStarted(true)
-                    Log.d(TAG, "UVC native WebRTC capturer STARTED at ${actualWidth}x${actualHeight}")
+                    Log.d(TAG, "UVC native WebRTC SurfaceTexture capturer STARTED at ${actualWidth}x${actualHeight}")
                 } catch (e: Exception) {
                     Log.e(TAG, "Failed to start UVC capturer", e)
                     capturerObserver?.onCapturerStarted(false)
@@ -158,7 +159,7 @@ class UvcVideoCapturer(
 
             override fun onCameraClose(device: UsbDevice) {
                 Log.d(TAG, "UVC camera closed")
-                cleanupReader(helper)
+                cleanupSurface(helper)
             }
 
             override fun onDeviceClose(device: UsbDevice) {}
@@ -189,54 +190,26 @@ class UvcVideoCapturer(
             ?: sizes.first()
     }
 
-    private fun onRawFrame(frame: ByteBuffer) {
-        if (!capturing) return
-        val observer = capturerObserver ?: return
-        val len = frame.remaining()
-        val w = actualWidth
-        val h = actualHeight
-        val expected = w * h * 3 / 2
-        if (len < expected) return
-
-        var buf = bufferPool.poll()
-        if (buf == null || buf.size != len) {
-            buf = ByteArray(len)
-        }
-        frame.get(buf, 0, len)
-
-        val recycled = buf
-        val nv21Buffer = NV21Buffer(recycled, w, h) {
-            if (bufferPool.size < 4) {
-                bufferPool.offer(recycled)
-            }
-        }
-        val videoFrame = VideoFrame(nv21Buffer, 0, System.nanoTime())
-        observer.onFrameCaptured(videoFrame)
-        videoFrame.release()
-
-        val c = ++frameCount
-        if (c == 1L || c % 180L == 0L) {
-            Log.d(TAG, "Native WebRTC frame #$c pushed (${w}x${h})")
-        }
-    }
-
-    private fun cleanupReader(helper: ICameraHelper?) {
-        imageReader?.let {
+    private fun cleanupSurface(helper: ICameraHelper?) {
+        try {
+            surfaceTextureHelper?.stopListening()
+        } catch (_: Exception) {}
+        previewSurface?.let { surface ->
             try {
-                helper?.removeSurface(it.surface)
-                it.close()
+                helper?.removeSurface(surface)
+            } catch (_: Exception) {}
+            try {
+                surface.release()
             } catch (_: Exception) {}
         }
-        imageReader = null
-        readerThread?.quitSafely()
-        readerThread = null
+        previewSurface = null
     }
 
     private fun stopUvc() {
         val helper = cameraHelper
         cameraHelper = null
         selectedDeviceName = null
-        cleanupReader(helper)
+        cleanupSurface(helper)
         try {
             helper?.release()
         } catch (e: Exception) {

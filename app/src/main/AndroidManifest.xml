@@ -45,5 +45,19 @@
             android:screenOrientation="landscape"
             android:supportsPictureInPicture="false"
             android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name=".UsbPermissionActivity"
+            android:excludeFromRecents="true"
+            android:exported="true"
+            android:noHistory="true"
+            android:theme="@android:style/Theme.Translucent.NoTitleBar">
+            <intent-filter>
+                <action android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED" />
+            </intent-filter>
+            <meta-data
+                android:name="android.hardware.usb.action.USB_DEVICE_ATTACHED"
+                android:resource="@xml/usb_device_filter" />
+        </activity>
     </application>
 </manifest>

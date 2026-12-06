@@ -247,6 +247,7 @@ class MainActivity : AppCompatActivity() {
             .setVideoMuted(false)
             .setConfigOverride("resolution", 720)
             .setConfigOverride("disableSimulcast", true)
+            .setConfigOverride("p2p.enabled", false)
             .setConfigOverride("startBitrate", "1500")
             .setConfigOverride("startWithAudioMuted", false)
             .setConfigOverride("startWithVideoMuted", false)

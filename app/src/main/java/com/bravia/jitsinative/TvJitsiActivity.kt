@@ -375,7 +375,7 @@ class TvJitsiActivity : JitsiMeetActivity() {
 
             // Step 2: LoginDialog (username + password EditTexts + OK button)
             if (editTexts.size >= 2 && !submittedLogin) {
-                val okBtn = findButtonByText(textViews, setOf("ok", "log in", "login"))
+                val okBtn = findButtonByText(textViews, setOf("ok", "log in", "log-in", "login", "sign in"))
                 if (okBtn != null) {
                     Log.i(TAG, "Detected Jitsi LoginDialog — filling credentials and submitting")
                     submittedLogin = true
@@ -393,11 +393,11 @@ class TvJitsiActivity : JitsiMeetActivity() {
                 }
             }
 
-            // Step 1: WaitForOwnerDialog ("I am the host")
+            // Step 1: WaitForOwnerDialog ("I am the host" / "LOG-IN")
             if (!clickedIamHost) {
-                val hostBtn = findButtonByText(textViews, setOf("i am the host", "i'm the host", "log in"))
+                val hostBtn = findButtonByText(textViews, setOf("i am the host", "i'm the host", "log in", "log-in", "login"))
                 if (hostBtn != null) {
-                    Log.i(TAG, "Detected WaitForOwnerDialog — clicking 'I am the host'")
+                    Log.i(TAG, "Detected WaitForOwnerDialog — clicking '${hostBtn.text}'")
                     clickedIamHost = true
                     clickViewOrClickableAncestor(hostBtn)
                     return

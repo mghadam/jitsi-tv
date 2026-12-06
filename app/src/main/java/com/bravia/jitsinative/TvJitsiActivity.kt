@@ -1,6 +1,7 @@
 package com.bravia.jitsinative
 
 import android.app.Activity
+import android.app.Instrumentation
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -444,29 +445,39 @@ class TvJitsiActivity : JitsiMeetActivity() {
         }
 
     private fun clickViewOrClickableAncestor(view: View) {
-        // React Native TouchableOpacity listens to touchscreen MotionEvents in window coordinates
-        val root = view.rootView
-        if (root != null && view.width > 0 && view.height > 0) {
-            val viewLoc = IntArray(2)
-            view.getLocationInWindow(viewLoc)
-            val cx = viewLoc[0] + view.width / 2f
-            val cy = viewLoc[1] + view.height / 2f
-            val downTime = SystemClock.uptimeMillis()
-            val down = MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, cx, cy, 0).apply {
-                source = InputDevice.SOURCE_TOUCHSCREEN
-            }
-            root.dispatchTouchEvent(down)
-            down.recycle()
-            mainHandler.postDelayed({
-                val up = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, cx, cy, 0).apply {
-                    source = InputDevice.SOURCE_TOUCHSCREEN
-                }
+        if (view.width > 0 && view.height > 0) {
+            val loc = IntArray(2)
+            view.getLocationOnScreen(loc)
+            val cx = loc[0] + view.width / 2f
+            val cy = loc[1] + view.height / 2f
+            Log.i(TAG, "Injecting Instrumentation tap at ($cx, $cy) for '${(view as? TextView)?.text}'")
+            Thread {
                 try {
-                    root.dispatchTouchEvent(up)
-                } finally {
+                    val inst = Instrumentation()
+                    val downTime = SystemClock.uptimeMillis()
+                    val down = MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, cx, cy, 0).apply {
+                        source = InputDevice.SOURCE_TOUCHSCREEN
+                    }
+                    inst.sendPointerSync(down)
+                    down.recycle()
+                    Thread.sleep(60L)
+                    val up = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, cx, cy, 0).apply {
+                        source = InputDevice.SOURCE_TOUCHSCREEN
+                    }
+                    inst.sendPointerSync(up)
                     up.recycle()
+                } catch (e: Exception) {
+                    Log.w(TAG, "Instrumentation tap failed, falling back to performClick", e)
+                    mainHandler.post {
+                        var current: View? = view
+                        while (current != null) {
+                            if (current.isClickable && current.performClick()) return@post
+                            current = current.parent as? View
+                        }
+                        view.performClick()
+                    }
                 }
-            }, 60L)
+            }.start()
             return
         }
         var current: View? = view

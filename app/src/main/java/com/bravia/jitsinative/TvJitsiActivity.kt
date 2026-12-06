@@ -10,9 +10,11 @@ import android.graphics.drawable.StateListDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
+import android.os.SystemClock
 import android.util.Log
 import android.view.Gravity
 import android.view.KeyEvent
+import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.inspector.WindowInspector
@@ -431,6 +433,27 @@ class TvJitsiActivity : JitsiMeetActivity() {
         }
 
     private fun clickViewOrClickableAncestor(view: View) {
+        // React Native TouchableOpacity listens to MotionEvent touch dispatch on the window root
+        val root = view.rootView
+        if (root != null && view.width > 0 && view.height > 0) {
+            val viewLoc = IntArray(2)
+            val rootLoc = IntArray(2)
+            view.getLocationOnScreen(viewLoc)
+            root.getLocationOnScreen(rootLoc)
+            val cx = (viewLoc[0] - rootLoc[0]) + view.width / 2f
+            val cy = (viewLoc[1] - rootLoc[1]) + view.height / 2f
+            val downTime = SystemClock.uptimeMillis()
+            val down = MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, cx, cy, 0)
+            val up = MotionEvent.obtain(downTime, downTime + 40L, MotionEvent.ACTION_UP, cx, cy, 0)
+            try {
+                root.dispatchTouchEvent(down)
+                root.dispatchTouchEvent(up)
+                return
+            } finally {
+                down.recycle()
+                up.recycle()
+            }
+        }
         var current: View? = view
         while (current != null) {
             if (current.isClickable && current.performClick()) {

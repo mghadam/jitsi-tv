@@ -10,6 +10,7 @@ import android.text.InputType
 import android.view.Gravity
 import android.view.inputmethod.EditorInfo
 import android.widget.Button
+import android.widget.CheckBox
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -28,6 +29,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var serverInput: EditText
     private lateinit var roomInput: EditText
     private lateinit var nameInput: EditText
+    private lateinit var forceTurnCheck: CheckBox
     private var lastLaunchAtMs: Long = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -37,6 +39,7 @@ class MainActivity : AppCompatActivity() {
         val savedServer = prefs.getString(KEY_SERVER, BuildConfig.DEFAULT_SERVER_URL) ?: BuildConfig.DEFAULT_SERVER_URL
         val savedRoom = prefs.getString(KEY_ROOM, BuildConfig.DEFAULT_ROOM) ?: BuildConfig.DEFAULT_ROOM
         val savedName = prefs.getString(KEY_NAME, BuildConfig.DEFAULT_DISPLAY_NAME) ?: BuildConfig.DEFAULT_DISPLAY_NAME
+        val savedForceTurn = prefs.getBoolean(KEY_FORCE_TURN_RELAY, BuildConfig.DEFAULT_FORCE_TURN_RELAY)
 
         val scroll = ScrollView(this).apply {
             isFillViewport = true
@@ -87,6 +90,20 @@ class MainActivity : AppCompatActivity() {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PERSON_NAME
         )
 
+        forceTurnCheck = CheckBox(this).apply {
+            text = "Force TURN Relay (TCP/TLS 443 — bypasses UDP throttling)"
+            textSize = 15f
+            isChecked = savedForceTurn
+            isFocusable = true
+            setTextColor(0xFFCBD5E1.toInt())
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = dp(14)
+            }
+        }
+
         val joinBtn = Button(this).apply {
             text = "Join Call"
             textSize = 18f
@@ -105,6 +122,7 @@ class MainActivity : AppCompatActivity() {
                 val server = serverInput.text.toString().trim()
                 val room = roomInput.text.toString().trim()
                 val name = nameInput.text.toString().trim().ifEmpty { "TV User" }
+                val forceTurn = forceTurnCheck.isChecked
                 if (room.isEmpty()) {
                     Toast.makeText(this@MainActivity, "Please enter a room name", Toast.LENGTH_SHORT).show()
                     roomInput.requestFocus()
@@ -119,8 +137,9 @@ class MainActivity : AppCompatActivity() {
                     .putString(KEY_SERVER, server)
                     .putString(KEY_ROOM, room)
                     .putString(KEY_NAME, name)
+                    .putBoolean(KEY_FORCE_TURN_RELAY, forceTurn)
                     .apply()
-                joinConference(server = server, room = room, name = name)
+                joinConference(server = server, room = room, name = name, forceTurnRelay = forceTurn)
             }
         }
 
@@ -132,6 +151,7 @@ class MainActivity : AppCompatActivity() {
         form.addView(roomInput)
         form.addView(createLabel("Display Name"))
         form.addView(nameInput)
+        form.addView(forceTurnCheck)
         form.addView(joinBtn)
 
         root.addView(form)
@@ -217,9 +237,15 @@ class MainActivity : AppCompatActivity() {
             val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
             val fallbackServer = prefs.getString(KEY_SERVER, BuildConfig.DEFAULT_SERVER_URL) ?: BuildConfig.DEFAULT_SERVER_URL
             val fallbackName = prefs.getString(KEY_NAME, BuildConfig.DEFAULT_DISPLAY_NAME) ?: BuildConfig.DEFAULT_DISPLAY_NAME
+            val fallbackForceTurn = prefs.getBoolean(KEY_FORCE_TURN_RELAY, BuildConfig.DEFAULT_FORCE_TURN_RELAY)
             val server = intent.getStringExtra("server")?.trim().takeUnless { it.isNullOrEmpty() } ?: fallbackServer
             val name = intent.getStringExtra("name")?.trim().takeUnless { it.isNullOrEmpty() } ?: fallbackName
-            joinConference(server, room, name)
+            val forceTurn = if (intent.hasExtra("forceTurnRelay")) {
+                intent.getBooleanExtra("forceTurnRelay", fallbackForceTurn)
+            } else {
+                fallbackForceTurn
+            }
+            joinConference(server, room, name, forceTurn)
         }
     }
 
@@ -236,7 +262,7 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
-    private fun joinConference(server: String, room: String, name: String) {
+    private fun joinConference(server: String, room: String, name: String, forceTurnRelay: Boolean) {
         val now = System.currentTimeMillis()
         if (now - lastLaunchAtMs < 2000L) {
             return
@@ -246,7 +272,7 @@ class MainActivity : AppCompatActivity() {
         val userInfo = JitsiMeetUserInfo().apply {
             displayName = name
         }
-        val options = JitsiMeetConferenceOptions.Builder()
+        val builder = JitsiMeetConferenceOptions.Builder()
             .setServerURL(URL(server))
             .setRoom(room)
             .setUserInfo(userInfo)
@@ -270,9 +296,14 @@ class MainActivity : AppCompatActivity() {
             .setFeatureFlag("reactions.enabled", false)
             .setFeatureFlag("chat.enabled", false)
             .setFeatureFlag("overflow-menu.enabled", false)
-            .build()
 
-        TvJitsiActivity.launch(this, options)
+        if (forceTurnRelay) {
+            builder
+                .setConfigOverride("forceTurnRelay", true)
+                .setConfigOverride("p2p.iceTransportPolicy", "relay")
+        }
+
+        TvJitsiActivity.launch(this, builder.build())
     }
 
     companion object {
@@ -280,5 +311,6 @@ class MainActivity : AppCompatActivity() {
         private const val KEY_SERVER = "server"
         private const val KEY_ROOM = "room"
         private const val KEY_NAME = "name"
+        private const val KEY_FORCE_TURN_RELAY = "force_turn_relay"
     }
 }

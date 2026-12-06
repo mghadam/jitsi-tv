@@ -3,4 +3,5 @@
 jitsi.server=https://meet.jit.si
 jitsi.room=living-room
 jitsi.name=Living Room TV
+jitsi.forceTurnRelay=false
 tv.adb.host=192.168.1.100:5555

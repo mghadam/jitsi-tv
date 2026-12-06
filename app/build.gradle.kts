@@ -31,6 +31,7 @@ android {
         buildConfigField("String", "DEFAULT_SERVER_URL", "\"${localProp("jitsi.server", "https://meet.jit.si")}\"")
         buildConfigField("String", "DEFAULT_ROOM", "\"${localProp("jitsi.room", "")}\"")
         buildConfigField("String", "DEFAULT_DISPLAY_NAME", "\"${localProp("jitsi.name", "TV User")}\"")
+        buildConfigField("boolean", "DEFAULT_FORCE_TURN_RELAY", "${localProp("jitsi.forceTurnRelay", "false").toBoolean()}")
 
         ndk {
             abiFilters += listOf("armeabi-v7a", "arm64-v8a")

@@ -28,6 +28,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var serverInput: EditText
     private lateinit var roomInput: EditText
     private lateinit var nameInput: EditText
+    private var lastLaunchAtMs: Long = 0L
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -236,6 +237,12 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun joinConference(server: String, room: String, name: String) {
+        val now = System.currentTimeMillis()
+        if (now - lastLaunchAtMs < 2000L) {
+            return
+        }
+        lastLaunchAtMs = now
+
         val userInfo = JitsiMeetUserInfo().apply {
             displayName = name
         }
@@ -255,6 +262,14 @@ class MainActivity : AppCompatActivity() {
             .setFeatureFlag("welcomepage.enabled", false)
             .setFeatureFlag("pip.enabled", false)
             .setFeatureFlag("invite.enabled", false)
+            .setFeatureFlag("toolbox.enabled", false)
+            .setFeatureFlag("notifications.enabled", false)
+            .setFeatureFlag("meeting-name.enabled", false)
+            .setFeatureFlag("conference-timer.enabled", false)
+            .setFeatureFlag("raise-hand.enabled", false)
+            .setFeatureFlag("reactions.enabled", false)
+            .setFeatureFlag("chat.enabled", false)
+            .setFeatureFlag("overflow-menu.enabled", false)
             .build()
 
         TvJitsiActivity.launch(this, options)

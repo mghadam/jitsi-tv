@@ -43,6 +43,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 class TvJitsiActivity : JitsiMeetActivity() {
 
     private val hangingUp = AtomicBoolean(false)
+    private var shouldExitWholeApp = false
+    private var ignoreNextCenterUp = false
     private val mainHandler = Handler(Looper.getMainLooper())
     private var screenOffReceiverRegistered = false
     private var audioMuted = false
@@ -262,6 +264,14 @@ class TvJitsiActivity : JitsiMeetActivity() {
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val osdVisible = osdBar.visibility == View.VISIBLE
 
+        if (event.action == KeyEvent.ACTION_UP &&
+            ignoreNextCenterUp &&
+            (event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER)
+        ) {
+            ignoreNextCenterUp = false
+            return true
+        }
+
         if (event.action == KeyEvent.ACTION_DOWN) {
             when (event.keyCode) {
                 KeyEvent.KEYCODE_MUTE -> {
@@ -301,6 +311,9 @@ class TvJitsiActivity : JitsiMeetActivity() {
                 KeyEvent.KEYCODE_INFO -> {
                     if (!osdVisible) {
                         if (event.repeatCount == 0) {
+                            if (event.keyCode == KeyEvent.KEYCODE_DPAD_CENTER || event.keyCode == KeyEvent.KEYCODE_ENTER) {
+                                ignoreNextCenterUp = true
+                            }
                             showOsd()
                         }
                         return true
@@ -331,7 +344,11 @@ class TvJitsiActivity : JitsiMeetActivity() {
     override fun onReadyToClose() {
         super.onReadyToClose()
         if (hangingUp.get()) {
-            finishAffinity()
+            if (shouldExitWholeApp) {
+                finishAffinity()
+            } else {
+                finish()
+            }
         }
     }
 
@@ -426,6 +443,7 @@ class TvJitsiActivity : JitsiMeetActivity() {
 
     private fun hangUpAndExit(reason: String, exitWholeApp: Boolean) {
         if (!hangingUp.compareAndSet(false, true)) return
+        shouldExitWholeApp = exitWholeApp
         Log.i(TAG, "hangUpAndExit(reason=$reason, exitWholeApp=$exitWholeApp)")
         try {
             LocalBroadcastManager.getInstance(this)

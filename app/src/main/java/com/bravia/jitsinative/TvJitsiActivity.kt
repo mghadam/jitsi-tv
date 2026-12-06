@@ -388,7 +388,8 @@ class TvJitsiActivity : JitsiMeetActivity() {
                     Log.i(TAG, "LoginDialog is connecting — waiting for conference join")
                     return
                 }
-                val okBtn = findButtonByText(textViews, setOf("ok", "log in", "log-in", "login", "sign in"))
+                val okBtn = findButtonByText(textViews, setOf("ok", "sign in"))
+                    ?: textViews.lastOrNull { it.text?.toString()?.trim()?.lowercase() in setOf("log in", "log-in") }
                 if (okBtn != null) {
                     if (!filledCredentials) {
                         Log.i(TAG, "Detected Jitsi LoginDialog — filling credentials")

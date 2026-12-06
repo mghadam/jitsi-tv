@@ -29,6 +29,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var serverInput: EditText
     private lateinit var roomInput: EditText
     private lateinit var nameInput: EditText
+    private lateinit var autoJoinCheck: CheckBox
     private lateinit var forceTurnCheck: CheckBox
     private var lastLaunchAtMs: Long = 0L
 
@@ -39,6 +40,7 @@ class MainActivity : AppCompatActivity() {
         val savedServer = prefs.getString(KEY_SERVER, BuildConfig.DEFAULT_SERVER_URL) ?: BuildConfig.DEFAULT_SERVER_URL
         val savedRoom = prefs.getString(KEY_ROOM, BuildConfig.DEFAULT_ROOM) ?: BuildConfig.DEFAULT_ROOM
         val savedName = prefs.getString(KEY_NAME, BuildConfig.DEFAULT_DISPLAY_NAME) ?: BuildConfig.DEFAULT_DISPLAY_NAME
+        val savedAutoJoin = prefs.getBoolean(KEY_AUTO_JOIN, BuildConfig.DEFAULT_AUTO_JOIN)
         val savedForceTurn = prefs.getBoolean(KEY_FORCE_TURN_RELAY, BuildConfig.DEFAULT_FORCE_TURN_RELAY)
 
         val scroll = ScrollView(this).apply {
@@ -90,6 +92,20 @@ class MainActivity : AppCompatActivity() {
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PERSON_NAME
         )
 
+        autoJoinCheck = CheckBox(this).apply {
+            text = "Auto-join room immediately when app opens"
+            textSize = 15f
+            isChecked = savedAutoJoin
+            isFocusable = true
+            setTextColor(0xFFCBD5E1.toInt())
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = dp(12)
+            }
+        }
+
         forceTurnCheck = CheckBox(this).apply {
             text = "Force TURN Relay (TCP/TLS 443 — bypasses UDP throttling)"
             textSize = 15f
@@ -100,7 +116,7 @@ class MainActivity : AppCompatActivity() {
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
-                topMargin = dp(14)
+                topMargin = dp(8)
             }
         }
 
@@ -122,6 +138,7 @@ class MainActivity : AppCompatActivity() {
                 val server = serverInput.text.toString().trim()
                 val room = roomInput.text.toString().trim()
                 val name = nameInput.text.toString().trim().ifEmpty { "TV User" }
+                val autoJoin = autoJoinCheck.isChecked
                 val forceTurn = forceTurnCheck.isChecked
                 if (room.isEmpty()) {
                     Toast.makeText(this@MainActivity, "Please enter a room name", Toast.LENGTH_SHORT).show()
@@ -137,6 +154,7 @@ class MainActivity : AppCompatActivity() {
                     .putString(KEY_SERVER, server)
                     .putString(KEY_ROOM, room)
                     .putString(KEY_NAME, name)
+                    .putBoolean(KEY_AUTO_JOIN, autoJoin)
                     .putBoolean(KEY_FORCE_TURN_RELAY, forceTurn)
                     .apply()
                 joinConference(server = server, room = room, name = name, forceTurnRelay = forceTurn)
@@ -151,6 +169,7 @@ class MainActivity : AppCompatActivity() {
         form.addView(roomInput)
         form.addView(createLabel("Display Name"))
         form.addView(nameInput)
+        form.addView(autoJoinCheck)
         form.addView(forceTurnCheck)
         form.addView(joinBtn)
 
@@ -166,7 +185,15 @@ class MainActivity : AppCompatActivity() {
         }
 
         ensurePermissions()
-        handleIntent(intent)
+        val launchedByIntent = handleIntent(intent)
+        if (!launchedByIntent && savedAutoJoin && savedRoom.isNotBlank() && isValidUrl(savedServer)) {
+            joinConference(
+                server = savedServer,
+                room = savedRoom,
+                name = savedName.ifBlank { "TV User" },
+                forceTurnRelay = savedForceTurn
+            )
+        }
     }
 
     private fun createLabel(text: String): TextView = TextView(this).apply {
@@ -231,7 +258,7 @@ class MainActivity : AppCompatActivity() {
         false
     }
 
-    private fun handleIntent(intent: Intent?) {
+    private fun handleIntent(intent: Intent?): Boolean {
         val room = intent?.getStringExtra("room")?.trim()
         if (!room.isNullOrEmpty()) {
             val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
@@ -246,7 +273,9 @@ class MainActivity : AppCompatActivity() {
                 fallbackForceTurn
             }
             joinConference(server, room, name, forceTurn)
+            return true
         }
+        return false
     }
 
     private fun ensurePermissions() {
@@ -309,6 +338,7 @@ class MainActivity : AppCompatActivity() {
         private const val KEY_SERVER = "server"
         private const val KEY_ROOM = "room"
         private const val KEY_NAME = "name"
+        private const val KEY_AUTO_JOIN = "auto_join"
         private const val KEY_FORCE_TURN_RELAY = "force_turn_relay"
     }
 }

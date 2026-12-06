@@ -31,6 +31,9 @@ android {
         buildConfigField("String", "DEFAULT_SERVER_URL", "\"${localProp("jitsi.server", "https://meet.jit.si")}\"")
         buildConfigField("String", "DEFAULT_ROOM", "\"${localProp("jitsi.room", "")}\"")
         buildConfigField("String", "DEFAULT_DISPLAY_NAME", "\"${localProp("jitsi.name", "TV User")}\"")
+        buildConfigField("String", "DEFAULT_USERNAME", "\"${localProp("jitsi.username", "")}\"")
+        buildConfigField("String", "DEFAULT_PASSWORD", "\"${localProp("jitsi.password", "")}\"")
+        buildConfigField("boolean", "DEFAULT_AUTO_JOIN", "${localProp("jitsi.autoJoin", "false").toBoolean()}")
         buildConfigField("boolean", "DEFAULT_FORCE_TURN_RELAY", "${localProp("jitsi.forceTurnRelay", "false").toBoolean()}")
 
         ndk {

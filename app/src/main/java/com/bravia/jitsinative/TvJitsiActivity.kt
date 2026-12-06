@@ -13,6 +13,7 @@ import android.os.Looper
 import android.os.SystemClock
 import android.util.Log
 import android.view.Gravity
+import android.view.InputDevice
 import android.view.KeyEvent
 import android.view.MotionEvent
 import android.view.View
@@ -53,7 +54,8 @@ class TvJitsiActivity : JitsiMeetActivity() {
     private var videoMuted = false
 
     private var clickedIamHost = false
-    private var submittedLogin = false
+    private var filledCredentials = false
+    private var okClickAttempts = 0
     private var authWatchDeadlineMs = 0L
 
     private lateinit var osdBar: LinearLayout
@@ -83,8 +85,8 @@ class TvJitsiActivity : JitsiMeetActivity() {
             } catch (e: Exception) {
                 Log.w(TAG, "Auto-login check error", e)
             }
-            if (!submittedLogin) {
-                mainHandler.postDelayed(this, 500L)
+            if (okClickAttempts < 4) {
+                mainHandler.postDelayed(this, 1000L)
             }
         }
     }
@@ -376,21 +378,30 @@ class TvJitsiActivity : JitsiMeetActivity() {
             collectVisibleViews(root, editTexts, textViews)
 
             // Step 2: LoginDialog (username + password EditTexts + OK button)
-            if (editTexts.size >= 2 && !submittedLogin) {
+            if (editTexts.size >= 2) {
+                // If already showing "Connecting", wait for auth to complete
+                val isConnecting = textViews.any {
+                    it.text?.toString()?.trim()?.equals("connecting", ignoreCase = true) == true
+                }
+                if (isConnecting) {
+                    Log.i(TAG, "LoginDialog is connecting — waiting for conference join")
+                    return
+                }
                 val okBtn = findButtonByText(textViews, setOf("ok", "log in", "log-in", "login", "sign in"))
                 if (okBtn != null) {
-                    Log.i(TAG, "Detected Jitsi LoginDialog — filling credentials and submitting")
-                    submittedLogin = true
-                    editTexts[0].setText(BuildConfig.DEFAULT_USERNAME)
-                    editTexts[1].setText(BuildConfig.DEFAULT_PASSWORD)
-                    mainHandler.postDelayed({
-                        try {
-                            clickViewOrClickableAncestor(okBtn)
-                            Log.i(TAG, "Clicked LoginDialog OK button")
-                        } catch (e: Exception) {
-                            Log.w(TAG, "Failed to click LoginDialog OK", e)
-                        }
-                    }, 500L)
+                    if (!filledCredentials) {
+                        Log.i(TAG, "Detected Jitsi LoginDialog — filling credentials")
+                        filledCredentials = true
+                        editTexts[0].setText(BuildConfig.DEFAULT_USERNAME)
+                        editTexts[1].setText(BuildConfig.DEFAULT_PASSWORD)
+                        // Next tick (1s later) will find the freshly laid-out OK button and tap it
+                        return
+                    }
+                    if (okClickAttempts < 4) {
+                        okClickAttempts++
+                        Log.i(TAG, "Tapping LoginDialog OK button (attempt #$okClickAttempts)")
+                        clickViewOrClickableAncestor(okBtn)
+                    }
                     return
                 }
             }
@@ -433,21 +444,23 @@ class TvJitsiActivity : JitsiMeetActivity() {
         }
 
     private fun clickViewOrClickableAncestor(view: View) {
-        // React Native TouchableOpacity listens to MotionEvent touch dispatch on the window root
+        // React Native TouchableOpacity listens to touchscreen MotionEvents in window coordinates
         val root = view.rootView
         if (root != null && view.width > 0 && view.height > 0) {
             val viewLoc = IntArray(2)
-            val rootLoc = IntArray(2)
-            view.getLocationOnScreen(viewLoc)
-            root.getLocationOnScreen(rootLoc)
-            val cx = (viewLoc[0] - rootLoc[0]) + view.width / 2f
-            val cy = (viewLoc[1] - rootLoc[1]) + view.height / 2f
+            view.getLocationInWindow(viewLoc)
+            val cx = viewLoc[0] + view.width / 2f
+            val cy = viewLoc[1] + view.height / 2f
             val downTime = SystemClock.uptimeMillis()
-            val down = MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, cx, cy, 0)
+            val down = MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, cx, cy, 0).apply {
+                source = InputDevice.SOURCE_TOUCHSCREEN
+            }
             root.dispatchTouchEvent(down)
             down.recycle()
             mainHandler.postDelayed({
-                val up = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, cx, cy, 0)
+                val up = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, cx, cy, 0).apply {
+                    source = InputDevice.SOURCE_TOUCHSCREEN
+                }
                 try {
                     root.dispatchTouchEvent(up)
                 } finally {

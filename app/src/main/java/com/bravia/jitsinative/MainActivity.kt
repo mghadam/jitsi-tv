@@ -246,6 +246,8 @@ class MainActivity : AppCompatActivity() {
             .setAudioMuted(false)
             .setVideoMuted(false)
             .setConfigOverride("resolution", 720)
+            .setConfigOverride("disableSimulcast", true)
+            .setConfigOverride("startBitrate", "1500")
             .setConfigOverride("startWithAudioMuted", false)
             .setConfigOverride("startWithVideoMuted", false)
             .setFeatureFlag("prejoinpage.enabled", false)

@@ -390,7 +390,7 @@ class TvJitsiActivity : JitsiMeetActivity() {
                         } catch (e: Exception) {
                             Log.w(TAG, "Failed to click LoginDialog OK", e)
                         }
-                    }, 300L)
+                    }, 500L)
                     return
                 }
             }
@@ -444,15 +444,17 @@ class TvJitsiActivity : JitsiMeetActivity() {
             val cy = (viewLoc[1] - rootLoc[1]) + view.height / 2f
             val downTime = SystemClock.uptimeMillis()
             val down = MotionEvent.obtain(downTime, downTime, MotionEvent.ACTION_DOWN, cx, cy, 0)
-            val up = MotionEvent.obtain(downTime, downTime + 40L, MotionEvent.ACTION_UP, cx, cy, 0)
-            try {
-                root.dispatchTouchEvent(down)
-                root.dispatchTouchEvent(up)
-                return
-            } finally {
-                down.recycle()
-                up.recycle()
-            }
+            root.dispatchTouchEvent(down)
+            down.recycle()
+            mainHandler.postDelayed({
+                val up = MotionEvent.obtain(downTime, SystemClock.uptimeMillis(), MotionEvent.ACTION_UP, cx, cy, 0)
+                try {
+                    root.dispatchTouchEvent(up)
+                } finally {
+                    up.recycle()
+                }
+            }, 60L)
+            return
         }
         var current: View? = view
         while (current != null) {

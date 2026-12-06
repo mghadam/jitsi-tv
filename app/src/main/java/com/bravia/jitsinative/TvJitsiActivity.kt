@@ -5,15 +5,21 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
+import android.graphics.drawable.GradientDrawable
+import android.graphics.drawable.StateListDrawable
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import android.view.Gravity
 import android.view.KeyEvent
 import android.view.View
 import android.view.ViewGroup
 import android.view.inspector.WindowInspector
+import android.widget.Button
 import android.widget.EditText
+import android.widget.FrameLayout
+import android.widget.LinearLayout
 import android.widget.TextView
 import android.widget.Toast
 import androidx.core.content.ContextCompat
@@ -30,10 +36,9 @@ import java.util.concurrent.atomic.AtomicBoolean
  * - Automatically completes Jitsi internal-auth "I am the host" / Login dialogs when
  *   credentials are supplied via local build config (tv.local.properties).
  * - Immediately hangs up cleanly and exits the app on TV standby (power off) or Home/input switch.
- * - Maps TV remote keys cleanly for full-screen calls without a stuck touch toolbar:
- *     - Back / Stop: Hang up & exit
- *     - OK / Center / Mute: Toggle microphone mute
- *     - Menu / Play-Pause / Info: Toggle camera on/off
+ * - Full-screen by default; pressing any D-pad button reveals a focusable TV control bar
+ *   (Mute Mic, Camera Off, Hide Menu, Hang Up) navigable with Left/Right + OK/Center,
+ *   which automatically hides after 10 seconds of inactivity.
  */
 class TvJitsiActivity : JitsiMeetActivity() {
 
@@ -46,6 +51,14 @@ class TvJitsiActivity : JitsiMeetActivity() {
     private var clickedIamHost = false
     private var submittedLogin = false
     private var authWatchDeadlineMs = 0L
+
+    private lateinit var osdBar: LinearLayout
+    private lateinit var micBtn: Button
+    private lateinit var camBtn: Button
+    private lateinit var hideBtn: Button
+    private lateinit var hangUpBtn: Button
+
+    private val hideOsdRunnable = Runnable { hideOsd() }
 
     private val screenOffReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -75,6 +88,9 @@ class TvJitsiActivity : JitsiMeetActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         isInCall.set(true)
         super.onCreate(savedInstanceState)
+
+        setupTvOsdOverlay()
+
         val filter = IntentFilter().apply {
             addAction(Intent.ACTION_SCREEN_OFF)
             addAction(SONY_SCREEN_OFF_ACTION)
@@ -92,6 +108,136 @@ class TvJitsiActivity : JitsiMeetActivity() {
             mainHandler.postDelayed(autoAuthRunnable, 1000L)
         }
     }
+
+    private fun setupTvOsdOverlay() {
+        val barBg = GradientDrawable().apply {
+            setColor(0xE60F172A.toInt())
+            cornerRadius = dp(16).toFloat()
+            setStroke(dp(1), 0xFF334155.toInt())
+        }
+
+        osdBar = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            background = barBg
+            setPadding(dp(16), dp(12), dp(16), dp(12))
+            visibility = View.GONE
+            elevation = dp(12).toFloat()
+        }
+
+        micBtn = createOsdButton("Mute Mic", normalColor = 0xFF1E293B.toInt()) {
+            toggleMic()
+            resetOsdAutoHide()
+        }
+        camBtn = createOsdButton("Camera Off", normalColor = 0xFF1E293B.toInt()) {
+            toggleCamera()
+            resetOsdAutoHide()
+        }
+        hideBtn = createOsdButton("Hide", normalColor = 0xFF1E293B.toInt()) {
+            hideOsd()
+        }
+        hangUpBtn = createOsdButton("Hang Up", normalColor = 0xFFDC2626.toInt()) {
+            hideOsd()
+            Toast.makeText(this, "Leaving call…", Toast.LENGTH_SHORT).show()
+            hangUpAndExit("osd_hangup", exitWholeApp = false)
+        }
+
+        val buttons = listOf(micBtn, camBtn, hideBtn, hangUpBtn)
+        buttons.forEachIndexed { idx, btn ->
+            btn.id = View.generateViewId()
+            osdBar.addView(btn)
+        }
+        for (i in buttons.indices) {
+            buttons[i].nextFocusLeftId = buttons[(i - 1 + buttons.size) % buttons.size].id
+            buttons[i].nextFocusRightId = buttons[(i + 1) % buttons.size].id
+            buttons[i].nextFocusUpId = buttons[i].id
+            buttons[i].nextFocusDownId = buttons[i].id
+        }
+
+        val lp = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            FrameLayout.LayoutParams.WRAP_CONTENT,
+            Gravity.BOTTOM or Gravity.CENTER_HORIZONTAL
+        ).apply {
+            bottomMargin = dp(32)
+        }
+        (window.decorView as? FrameLayout)?.addView(osdBar, lp)
+    }
+
+    private fun createOsdButton(label: String, normalColor: Int, onClick: () -> Unit): Button =
+        Button(this).apply {
+            text = label
+            textSize = 16f
+            isAllCaps = false
+            isFocusable = true
+            isFocusableInTouchMode = false
+            setTextColor(0xFFF8FAFC.toInt())
+            background = createOsdButtonBg(normalColor)
+            setPadding(dp(22), dp(12), dp(22), dp(12))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                marginStart = dp(8)
+                marginEnd = dp(8)
+            }
+            setOnClickListener { onClick() }
+        }
+
+    private fun createOsdButtonBg(normalColor: Int): StateListDrawable {
+        val focused = GradientDrawable().apply {
+            setColor(if (normalColor == 0xFFDC2626.toInt()) 0xFFEF4444.toInt() else 0xFF0284C7.toInt())
+            cornerRadius = dp(10).toFloat()
+            setStroke(dp(3), 0xFFFFFFFF.toInt())
+        }
+        val normal = GradientDrawable().apply {
+            setColor(normalColor)
+            cornerRadius = dp(10).toFloat()
+            setStroke(dp(1), 0xFF475569.toInt())
+        }
+        return StateListDrawable().apply {
+            addState(intArrayOf(android.R.attr.state_focused), focused)
+            addState(intArrayOf(), normal)
+        }
+    }
+
+    private fun showOsd() {
+        if (osdBar.visibility != View.VISIBLE) {
+            osdBar.visibility = View.VISIBLE
+            micBtn.requestFocus()
+        }
+        resetOsdAutoHide()
+    }
+
+    private fun hideOsd() {
+        mainHandler.removeCallbacks(hideOsdRunnable)
+        if (osdBar.visibility == View.VISIBLE) {
+            osdBar.visibility = View.GONE
+        }
+    }
+
+    private fun resetOsdAutoHide() {
+        mainHandler.removeCallbacks(hideOsdRunnable)
+        mainHandler.postDelayed(hideOsdRunnable, OSD_AUTO_HIDE_MS)
+    }
+
+    private fun toggleMic() {
+        audioMuted = !audioMuted
+        LocalBroadcastManager.getInstance(this)
+            .sendBroadcast(BroadcastIntentHelper.buildSetAudioMutedIntent(audioMuted))
+        micBtn.text = if (audioMuted) "Unmute Mic" else "Mute Mic"
+        micBtn.background = createOsdButtonBg(if (audioMuted) 0xFFB45309.toInt() else 0xFF1E293B.toInt())
+    }
+
+    private fun toggleCamera() {
+        videoMuted = !videoMuted
+        LocalBroadcastManager.getInstance(this)
+            .sendBroadcast(BroadcastIntentHelper.buildSetVideoMutedIntent(videoMuted))
+        camBtn.text = if (videoMuted) "Camera On" else "Camera Off"
+        camBtn.background = createOsdButtonBg(if (videoMuted) 0xFFB45309.toInt() else 0xFF1E293B.toInt())
+    }
+
+    private fun dp(value: Int): Int = (value * resources.displayMetrics.density).toInt()
 
     override fun onConferenceJoined(extraData: HashMap<String, Any>?) {
         super.onConferenceJoined(extraData)
@@ -114,47 +260,63 @@ class TvJitsiActivity : JitsiMeetActivity() {
     }
 
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
-        if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) {
+        val osdVisible = osdBar.visibility == View.VISIBLE
+
+        if (event.action == KeyEvent.ACTION_DOWN) {
             when (event.keyCode) {
-                KeyEvent.KEYCODE_BACK,
-                KeyEvent.KEYCODE_ESCAPE,
-                KeyEvent.KEYCODE_MEDIA_STOP -> {
-                    Toast.makeText(this, "Leaving call…", Toast.LENGTH_SHORT).show()
-                    hangUpAndExit("remote_back", exitWholeApp = false)
-                    return true
-                }
-                KeyEvent.KEYCODE_DPAD_CENTER,
-                KeyEvent.KEYCODE_ENTER,
                 KeyEvent.KEYCODE_MUTE -> {
-                    audioMuted = !audioMuted
-                    LocalBroadcastManager.getInstance(this)
-                        .sendBroadcast(BroadcastIntentHelper.buildSetAudioMutedIntent(audioMuted))
-                    Toast.makeText(
-                        this,
-                        if (audioMuted) "Mic Muted" else "Mic On",
-                        Toast.LENGTH_SHORT
-                    ).show()
+                    if (event.repeatCount == 0) {
+                        toggleMic()
+                        showOsd()
+                    }
                     return true
                 }
-                KeyEvent.KEYCODE_MENU,
-                KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE,
-                KeyEvent.KEYCODE_INFO -> {
-                    videoMuted = !videoMuted
-                    LocalBroadcastManager.getInstance(this)
-                        .sendBroadcast(BroadcastIntentHelper.buildSetVideoMutedIntent(videoMuted))
-                    Toast.makeText(
-                        this,
-                        if (videoMuted) "Camera Off" else "Camera On",
-                        Toast.LENGTH_SHORT
-                    ).show()
+                KeyEvent.KEYCODE_MEDIA_STOP -> {
+                    if (event.repeatCount == 0) {
+                        hideOsd()
+                        Toast.makeText(this, "Leaving call…", Toast.LENGTH_SHORT).show()
+                        hangUpAndExit("remote_stop", exitWholeApp = false)
+                    }
+                    return true
+                }
+                KeyEvent.KEYCODE_BACK,
+                KeyEvent.KEYCODE_ESCAPE -> {
+                    if (event.repeatCount == 0) {
+                        if (osdVisible) {
+                            hideOsd()
+                        } else {
+                            Toast.makeText(this, "Leaving call…", Toast.LENGTH_SHORT).show()
+                            hangUpAndExit("remote_back", exitWholeApp = false)
+                        }
+                    }
                     return true
                 }
                 KeyEvent.KEYCODE_DPAD_UP,
                 KeyEvent.KEYCODE_DPAD_DOWN,
                 KeyEvent.KEYCODE_DPAD_LEFT,
-                KeyEvent.KEYCODE_DPAD_RIGHT -> {
-                    // Prevent D-pad navigation from summoning or getting stuck on touch overlays
-                    return true
+                KeyEvent.KEYCODE_DPAD_RIGHT,
+                KeyEvent.KEYCODE_DPAD_CENTER,
+                KeyEvent.KEYCODE_ENTER,
+                KeyEvent.KEYCODE_MENU,
+                KeyEvent.KEYCODE_INFO -> {
+                    if (!osdVisible) {
+                        if (event.repeatCount == 0) {
+                            showOsd()
+                        }
+                        return true
+                    }
+                    // OSD is visible: reset 10s hide timer on every remote interaction
+                    resetOsdAutoHide()
+                    if (event.keyCode == KeyEvent.KEYCODE_MENU || event.keyCode == KeyEvent.KEYCODE_INFO) {
+                        if (event.repeatCount == 0) hideOsd()
+                        return true
+                    }
+                    if (event.keyCode == KeyEvent.KEYCODE_DPAD_UP || event.keyCode == KeyEvent.KEYCODE_DPAD_DOWN) {
+                        // Keep focus locked inside the OSD bar
+                        return true
+                    }
+                    // Let Left / Right / Center / Enter navigate and click the OSD buttons normally
+                    return super.dispatchKeyEvent(event)
                 }
             }
         }
@@ -289,6 +451,7 @@ class TvJitsiActivity : JitsiMeetActivity() {
 
     companion object {
         private const val TAG = "JitsiNative-TvAct"
+        private const val OSD_AUTO_HIDE_MS = 10_000L
         private const val SONY_SCREEN_OFF_ACTION = "com.sony.dtv.intent.action.SCREEN_OFF"
         private const val ACTION_JITSI_MEET_CONFERENCE = "org.jitsi.meet.CONFERENCE"
         private const val JITSI_MEET_CONFERENCE_OPTIONS = "JitsiMeetConferenceOptions"

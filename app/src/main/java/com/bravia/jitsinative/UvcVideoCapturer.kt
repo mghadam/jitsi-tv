@@ -15,6 +15,7 @@ import com.serenegiant.usb.UVCParam
 import org.webrtc.CapturerObserver
 import org.webrtc.SurfaceTextureHelper
 import org.webrtc.VideoCapturer
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * In-process WebRTC VideoCapturer backed directly by libuvc (UVCAndroid).
@@ -103,10 +104,12 @@ class UvcVideoCapturer(
                 if (selectedDeviceName == device.deviceName) return
                 selectedDeviceName = device.deviceName
                 Log.d(TAG, "UVC attached: ${device.productName}")
+                awaitingUsbPermission.set(true)
                 helper.selectDevice(device)
             }
 
             override fun onDeviceOpen(device: UsbDevice, isFirstOpen: Boolean) {
+                awaitingUsbPermission.set(false)
                 if (!isUvcCamera(device) || !isFirstOpen) return
                 Log.d(TAG, "UVC device opened: ${device.productName}")
                 helper.openCamera(UVCParam())
@@ -165,6 +168,7 @@ class UvcVideoCapturer(
             override fun onDeviceClose(device: UsbDevice) {}
             override fun onDetach(device: UsbDevice) { selectedDeviceName = null }
             override fun onCancel(device: UsbDevice) {
+                awaitingUsbPermission.set(false)
                 Log.w(TAG, "USB permission denied")
                 capturerObserver?.onCapturerStarted(false)
             }
@@ -174,6 +178,7 @@ class UvcVideoCapturer(
         if (existing != null && selectedDeviceName != existing.deviceName) {
             selectedDeviceName = existing.deviceName
             Log.d(TAG, "Selecting already-attached UVC camera: ${existing.productName}")
+            awaitingUsbPermission.set(true)
             helper.selectDevice(existing)
         }
     }
@@ -206,6 +211,7 @@ class UvcVideoCapturer(
     }
 
     private fun stopUvc() {
+        awaitingUsbPermission.set(false)
         val helper = cameraHelper
         cameraHelper = null
         selectedDeviceName = null
@@ -219,5 +225,6 @@ class UvcVideoCapturer(
 
     companion object {
         private const val TAG = "JitsiNative-UVC"
+        val awaitingUsbPermission = AtomicBoolean(false)
     }
 }

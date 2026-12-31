@@ -111,7 +111,7 @@ class TvJitsiActivity : JitsiMeetActivity() {
         screenOffReceiverRegistered = true
 
         if (BuildConfig.DEFAULT_USERNAME.isNotBlank() && BuildConfig.DEFAULT_PASSWORD.isNotBlank()) {
-            authWatchDeadlineMs = System.currentTimeMillis() + 45_000L
+            authWatchDeadlineMs = System.currentTimeMillis() + 120_000L
             mainHandler.postDelayed(autoAuthRunnable, 1000L)
         }
     }
@@ -261,7 +261,10 @@ class TvJitsiActivity : JitsiMeetActivity() {
     }
 
     override fun onUserLeaveHint() {
-        super.onUserLeaveHint()
+        if (UvcVideoCapturer.awaitingUsbPermission.get()) {
+            Log.i(TAG, "Ignoring onUserLeaveHint while Android USB permission dialog is showing")
+            return
+        }
         Log.i(TAG, "User left Jitsi activity (Home / input switch) — hanging up call")
         hangUpAndExit("onUserLeaveHint", exitWholeApp = true)
     }

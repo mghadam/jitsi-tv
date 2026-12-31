@@ -26,8 +26,12 @@ import java.util.concurrent.atomic.AtomicBoolean
 class UvcVideoCapturer(
     private val targetWidth: Int = 1280,
     private val targetHeight: Int = 720,
-    private val targetFps: Int = 30
+    private val targetFps: Int = 24
 ) : VideoCapturer {
+
+    private val minFrameIntervalNs: Long = if (targetFps > 0) 1_000_000_000L / targetFps else 0L
+    @Volatile
+    private var lastFramePushedNs: Long = 0L
 
     private var surfaceTextureHelper: SurfaceTextureHelper? = null
     private var capturerObserver: CapturerObserver? = null
@@ -140,10 +144,15 @@ class UvcVideoCapturer(
                     sth.setTextureSize(actualWidth, actualHeight)
                     sth.startListening { frame ->
                         if (!capturing) return@startListening
+                        val nowNs = System.nanoTime()
+                        if (minFrameIntervalNs > 0L && nowNs - lastFramePushedNs < minFrameIntervalNs) {
+                            return@startListening
+                        }
+                        lastFramePushedNs = nowNs
                         capturerObserver?.onFrameCaptured(frame)
                         val c = ++frameCount
                         if (c == 1L || c % 180L == 0L) {
-                            Log.d(TAG, "Native WebRTC texture frame #$c pushed (${actualWidth}x${actualHeight})")
+                            Log.d(TAG, "Native WebRTC texture frame #$c pushed (${actualWidth}x${actualHeight} @ <=${targetFps}fps)")
                         }
                     }
 

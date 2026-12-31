@@ -31,8 +31,12 @@ import androidx.localbroadcastmanager.content.LocalBroadcastManager
 import org.jitsi.meet.sdk.BroadcastIntentHelper
 import org.jitsi.meet.sdk.JitsiMeetActivity
 import org.jitsi.meet.sdk.JitsiMeetConferenceOptions
+import java.io.BufferedReader
+import java.io.InputStreamReader
 import java.util.HashMap
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicBoolean
+import java.util.concurrent.atomic.AtomicLong
 
 /**
  * TV-tailored JitsiMeetActivity:
@@ -58,6 +62,10 @@ class TvJitsiActivity : JitsiMeetActivity() {
     private var filledCredentials = false
     private var okClickAttempts = 0
     private var authWatchDeadlineMs = 0L
+
+    @Volatile
+    private var logcatProcess: Process? = null
+    private val restoringTimers = ConcurrentHashMap<String, Runnable>()
 
     private lateinit var osdBar: LinearLayout
     private lateinit var micBtn: Button
@@ -249,7 +257,14 @@ class TvJitsiActivity : JitsiMeetActivity() {
     override fun onConferenceJoined(extraData: HashMap<String, Any>?) {
         super.onConferenceJoined(extraData)
         mainHandler.removeCallbacks(autoAuthRunnable)
-        Log.i(TAG, "Conference joined — stopped auto-auth watcher")
+        Log.i(TAG, "Conference joined — stopped auto-auth watcher, starting restoring-bug watcher")
+        startRestoringWatcher()
+    }
+
+    override fun onParticipantLeft(extraData: HashMap<String, Any>?) {
+        super.onParticipantLeft(extraData)
+        val pid = extraData?.get("participantId")?.toString() ?: return
+        clearRestoringTimersForPrefix(pid)
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -361,6 +376,7 @@ class TvJitsiActivity : JitsiMeetActivity() {
     }
 
     override fun onDestroy() {
+        stopRestoringWatcher()
         mainHandler.removeCallbacksAndMessages(null)
         isInCall.set(false)
         if (screenOffReceiverRegistered) {
@@ -520,14 +536,117 @@ class TvJitsiActivity : JitsiMeetActivity() {
         }, 600L)
     }
 
+    private fun startRestoringWatcher() {
+        stopRestoringWatcher()
+        Thread({
+            try {
+                val proc = ProcessBuilder(
+                    "logcat", "-v", "raw", "-T", "1", "-s", "JitsiMeetSDK:D"
+                ).redirectErrorStream(true).start()
+                logcatProcess = proc
+                val reader = BufferedReader(InputStreamReader(proc.inputStream))
+                while (!hangingUp.get() && !isFinishing && !isDestroyed) {
+                    val line = reader.readLine() ?: break
+                    val match = STREAMING_STATUS_REGEX.find(line) ?: continue
+                    val trackId = match.groupValues[1]
+                    val status = match.groupValues[2].lowercase()
+                    handleRemoteStreamingStatus(trackId, status)
+                }
+            } catch (e: Exception) {
+                if (!hangingUp.get() && !isFinishing && !isDestroyed) {
+                    Log.w(TAG, "Restoring watcher stopped", e)
+                }
+            }
+        }, "jitsi-restoring-watcher").start()
+    }
+
+    private fun stopRestoringWatcher() {
+        restoringTimers.values.forEach { mainHandler.removeCallbacks(it) }
+        restoringTimers.clear()
+        try {
+            logcatProcess?.destroy()
+        } catch (_: Exception) {}
+        logcatProcess = null
+    }
+
+    private fun clearRestoringTimersForPrefix(prefix: String) {
+        val keys = restoringTimers.keys.filter { it.startsWith(prefix) }
+        for (k in keys) {
+            restoringTimers.remove(k)?.let { mainHandler.removeCallbacks(it) }
+        }
+    }
+
+    private fun handleRemoteStreamingStatus(trackId: String, status: String) {
+        if (status == "restoring") {
+            if (restoringTimers.containsKey(trackId)) return
+            Log.w(TAG, "Remote track $trackId entered 'restoring' — arming ${STUCK_RESTORING_TIMEOUT_MS / 1000}s recovery timer")
+            val timer = Runnable {
+                restoringTimers.remove(trackId)
+                triggerAutoReconnect("track $trackId stuck in restoring")
+            }
+            restoringTimers[trackId] = timer
+            mainHandler.postDelayed(timer, STUCK_RESTORING_TIMEOUT_MS)
+        } else {
+            val removed = restoringTimers.remove(trackId)
+            if (removed != null) {
+                mainHandler.removeCallbacks(removed)
+                Log.i(TAG, "Remote track $trackId transitioned to '$status' — cancelled recovery timer")
+            }
+        }
+    }
+
+    private fun triggerAutoReconnect(reason: String) {
+        if (hangingUp.get() || isFinishing || isDestroyed) return
+        val now = System.currentTimeMillis()
+        val last = lastAutoReconnectMs.get()
+        if (now - last < AUTO_RECONNECT_COOLDOWN_MS) {
+            Log.w(TAG, "Skipping auto-reconnect ($reason) — cooldown active")
+            return
+        }
+        if (!lastAutoReconnectMs.compareAndSet(last, now)) return
+        if (!hangingUp.compareAndSet(false, true)) return
+
+        Log.w(TAG, "Auto-reconnecting call: $reason")
+        stopRestoringWatcher()
+        Toast.makeText(this, "Video frozen — reconnecting…", Toast.LENGTH_SHORT).show()
+
+        @Suppress("DEPRECATION")
+        val savedOptions = intent?.getParcelableExtra<JitsiMeetConferenceOptions>(JITSI_MEET_CONFERENCE_OPTIONS)
+        val appCtx = applicationContext
+
+        try {
+            LocalBroadcastManager.getInstance(this)
+                .sendBroadcast(BroadcastIntentHelper.buildHangUpIntent())
+        } catch (_: Exception) {}
+        try {
+            leave()
+        } catch (_: Exception) {}
+
+        mainHandler.postDelayed({
+            if (!isFinishing && !isDestroyed) {
+                finish()
+            }
+            if (savedOptions != null) {
+                Handler(Looper.getMainLooper()).postDelayed({
+                    isInCall.set(false)
+                    launch(appCtx, savedOptions)
+                }, 1200L)
+            }
+        }, 700L)
+    }
+
     companion object {
         private const val TAG = "JitsiNative-TvAct"
         private const val OSD_AUTO_HIDE_MS = 10_000L
+        private const val STUCK_RESTORING_TIMEOUT_MS = 20_000L
+        private const val AUTO_RECONNECT_COOLDOWN_MS = 90_000L
+        private val STREAMING_STATUS_REGEX = Regex("""Emit track streaming status\([^)]*\)\s+(\S+):\s+(\w+)""")
         private const val SONY_SCREEN_OFF_ACTION = "com.sony.dtv.intent.action.SCREEN_OFF"
         private const val ACTION_JITSI_MEET_CONFERENCE = "org.jitsi.meet.CONFERENCE"
         private const val JITSI_MEET_CONFERENCE_OPTIONS = "JitsiMeetConferenceOptions"
 
         val isInCall = AtomicBoolean(false)
+        private val lastAutoReconnectMs = AtomicLong(0L)
 
         fun launch(context: Context, options: JitsiMeetConferenceOptions) {
             if (isInCall.get()) {

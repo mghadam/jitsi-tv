@@ -25,14 +25,14 @@ public class CameraCaptureController extends AbstractVideoCaptureController {
             Context context,
             CameraEnumerator cameraEnumerator,
             ReadableMap constraints) {
-        super(1280, 720, 30);
+        super(1280, 720, 24);
         this.context = context;
         this.cameraEnumerator = cameraEnumerator;
         this.constraints = constraints;
         this.actualWidth = 1280;
         this.actualHeight = 720;
-        this.actualFps = 30;
-        Log.d(TAG, "Custom UVC CameraCaptureController created (1280x720@30)");
+        this.actualFps = 24;
+        Log.d(TAG, "Custom UVC CameraCaptureController created (1280x720@24)");
     }
 
     @Override
@@ -61,7 +61,7 @@ public class CameraCaptureController extends AbstractVideoCaptureController {
 
     @Override
     protected VideoCapturer createVideoCapturer() {
-        Log.d(TAG, "createVideoCapturer() -> UvcVideoCapturer(1280x720@30)");
-        return new UvcVideoCapturer(1280, 720, 30);
+        Log.d(TAG, "createVideoCapturer() -> UvcVideoCapturer(1280x720@24)");
+        return new UvcVideoCapturer(1280, 720, 24);
     }
 }

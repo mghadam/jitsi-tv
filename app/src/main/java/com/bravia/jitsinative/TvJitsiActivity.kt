@@ -53,6 +53,7 @@ class TvJitsiActivity : JitsiMeetActivity() {
     private val hangingUp = AtomicBoolean(false)
     private var shouldExitWholeApp = false
     private var ignoreNextCenterUp = false
+    private var lastBackPressMs = 0L
     private val mainHandler = Handler(Looper.getMainLooper())
     private var screenOffReceiverRegistered = false
     private var audioMuted = false
@@ -153,8 +154,8 @@ class TvJitsiActivity : JitsiMeetActivity() {
         }
         hangUpBtn = createOsdButton("Hang Up", normalColor = 0xFFDC2626.toInt()) {
             hideOsd()
-            Toast.makeText(this, "Leaving call…", Toast.LENGTH_SHORT).show()
-            hangUpAndExit("osd_hangup", exitWholeApp = false)
+            Toast.makeText(this, "Ending call…", Toast.LENGTH_SHORT).show()
+            hangUpAndExit("osd_hangup", exitWholeApp = true)
         }
 
         val buttons = listOf(micBtn, camBtn, hideBtn, hangUpBtn)
@@ -307,8 +308,8 @@ class TvJitsiActivity : JitsiMeetActivity() {
                 KeyEvent.KEYCODE_MEDIA_STOP -> {
                     if (event.repeatCount == 0) {
                         hideOsd()
-                        Toast.makeText(this, "Leaving call…", Toast.LENGTH_SHORT).show()
-                        hangUpAndExit("remote_stop", exitWholeApp = false)
+                        Toast.makeText(this, "Ending call…", Toast.LENGTH_SHORT).show()
+                        hangUpAndExit("remote_stop", exitWholeApp = true)
                     }
                     return true
                 }
@@ -318,8 +319,15 @@ class TvJitsiActivity : JitsiMeetActivity() {
                         if (osdVisible) {
                             hideOsd()
                         } else {
-                            Toast.makeText(this, "Leaving call…", Toast.LENGTH_SHORT).show()
-                            hangUpAndExit("remote_back", exitWholeApp = false)
+                            val now = System.currentTimeMillis()
+                            if (now - lastBackPressMs <= BACK_EXIT_WINDOW_MS) {
+                                lastBackPressMs = 0L
+                                Toast.makeText(this, "Ending call…", Toast.LENGTH_SHORT).show()
+                                hangUpAndExit("remote_back_double", exitWholeApp = true)
+                            } else {
+                                lastBackPressMs = now
+                                Toast.makeText(this, "Press Back again to end call and exit", Toast.LENGTH_SHORT).show()
+                            }
                         }
                     }
                     return true
@@ -638,6 +646,7 @@ class TvJitsiActivity : JitsiMeetActivity() {
     companion object {
         private const val TAG = "JitsiNative-TvAct"
         private const val OSD_AUTO_HIDE_MS = 10_000L
+        private const val BACK_EXIT_WINDOW_MS = 3_000L
         private const val STUCK_RESTORING_TIMEOUT_MS = 20_000L
         private const val AUTO_RECONNECT_COOLDOWN_MS = 90_000L
         private val STREAMING_STATUS_REGEX = Regex("""Emit track streaming status\([^)]*\)\s+(\S+):\s+(\w+)""")
